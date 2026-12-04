@@ -181,13 +181,18 @@ export class AudioEngine extends EventTarget {
   async useSystemAudio() {
     await this._ensure();
     this._disconnect();
+    // Varsayılanda tarayıcı paylaşılan sekmeye geçer ve sahne arkada kalır; CaptureController bunu engeller.
+    const controller = 'CaptureController' in window ? new CaptureController() : undefined;
     const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
+      controller,
+      video: { frameRate: { max: 5 }, width: { max: 640 } }, // yalnızca ses lazım; görüntü yakalama hafif kalsın
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
       systemAudio: 'include',
       selfBrowserSurface: 'exclude',
       surfaceSwitching: 'include',
     });
+    // Promise çözüldüğü görevin içinde çağrılmalı: arada başka await olmamalı.
+    try { controller?.setFocusBehavior('no-focus-change'); } catch { /* tüm ekran paylaşımında desteklenmez */ }
     const track = stream.getAudioTracks()[0];
     if (!track) {
       stream.getTracks().forEach((t) => t.stop());

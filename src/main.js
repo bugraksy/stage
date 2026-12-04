@@ -13,7 +13,29 @@ import { Director } from './director.js';
 import { initUI, settings } from './ui.js';
 
 // ---------- Render ----------
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+// WebGL açılamazsa (GPU çökmelerinden sonra tarayıcı kapatabiliyor) düğmeleri ölü bırakmak yerine nedenini göster.
+function showGpuError() {
+  document.querySelector('#start .card').innerHTML = `
+    <h1>STAGE</h1>
+    <p><b>Tarayıcı 3D çizimi (WebGL) açmadı.</b> Genelde ekran kartı sürücüsü birkaç kez çöktükten sonra tarayıcı bunu kapatır.</p>
+    <ul>
+      <li>Tarayıcıyı <b>tamamen</b> kapatıp aç (tüm pencereler; sağ alttaki sistem tepsisinde de açık kalmasın).</li>
+      <li>Ayarlar → Sistem → <b>“Kullanılabilir olduğunda grafik hızlandırmayı kullan”</b> açık olsun.</li>
+      <li>Olmazsa sayfayı diğer tarayıcıda (Edge / Chrome) aç.</li>
+    </ul>
+    <div class="row"><button class="primary" onclick="location.reload()">Yeniden dene</button></div>`;
+}
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  showGpuError();
+  throw err;
+}
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); // three.js geri gelince sahneyi yeniden kurar
+  console.warn('WebGL bağlamı kaybedildi; geri yüklenmesi bekleniyor.');
+});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -24,9 +46,9 @@ scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x000000, 0.03);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 500);
 
-// Çizgiler ve silüet kenarları için 4x MSAA
-const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 }));
+// Ara görüntüde MSAA yok: AMD Radeon iGPU + ANGLE/D3D11'de MSAA'lı yarım hassasiyetli hedef ile bloom
+// birlikte ekranı tamamen karartıyordu (ölçüldü: samples 4 → 0/81 aydınlık nokta, samples 0 → 57/81).
+const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.85, 0.45, 0.22);
 composer.addPass(bloom);

@@ -20,6 +20,9 @@ export class Director {
     this.controls = new OrbitControls(camera, dom);
     this.controls.enabled = false;
     this.controls.enableDamping = true;
+    this.controls.maxPolarAngle = Math.PI * 0.49; // zeminin altına inmesin
+    this.controls.minDistance = 1.5;
+    this.controls.maxDistance = 150;
     this.mode = 'auto';
     this.shot = 'wide';
     this.shotT = 0;
@@ -30,16 +33,30 @@ export class Director {
 
   setVenue(venue) {
     this.venue = venue;
+    this._placed = false;
     this._cut(this.mode === 'auto' || this.mode === 'free' ? 'wide' : this.mode);
+    if (this.mode === 'free') this._startFree();
   }
 
   setMode(mode) {
     this.mode = mode;
     this.controls.enabled = mode === 'free';
-    if (mode === 'free') {
-      this.controls.target.copy(this._look);
-      this.controls.update();
-    } else if (mode !== 'auto') this._cut(mode);
+    if (mode === 'free') this._startFree();
+    else if (mode !== 'auto') this._cut(mode);
+  }
+
+  // Serbest mod o anki çekimden başlar. Kayıtlı ayarla "serbest" açılınca kamera henüz hiç
+  // yerleşmemiş olur (0,0,0 = sahnenin ön kenarı); o durumda önce geçerli çekime konur.
+  _startFree() {
+    if (!this.venue) return;
+    if (!this._placed) {
+      this._pose({ pulse: 0, act: 0, camBob: 0 });
+      this.camera.position.copy(this._pos);
+      this.camera.lookAt(this._look);
+      this._placed = true;
+    }
+    this.controls.target.copy(this._look);
+    this.controls.update();
   }
 
   // DJ'in kendi gövdesi DJ kamerasında gizlenmeli
@@ -68,6 +85,17 @@ export class Director {
       }
     }
 
+    this._pose(d);
+    const s = this.shake * 0.08;
+    this._pos.x += (Math.random() - 0.5) * s;
+    this._pos.y += (Math.random() - 0.5) * s;
+    this.camera.position.copy(this._pos);
+    this.camera.lookAt(this._look);
+    this._placed = true;
+  }
+
+  // Geçerli çekimin kamera konumu ve bakış noktası
+  _pose(d) {
     const c = this.venue.cams[this.shot];
     const t = this.shotT + this.seed;
     if (c.orbit) {
@@ -81,10 +109,5 @@ export class Director {
       if (this.shot === 'dj') this._pos.y += d.pulse * 0.025 * d.act; // beat'e kafa sallama
       if (this.shot === 'front') this._pos.y += d.camBob; // kalabalıkla zıpla
     }
-    const s = this.shake * 0.08;
-    this._pos.x += (Math.random() - 0.5) * s;
-    this._pos.y += (Math.random() - 0.5) * s;
-    this.camera.position.copy(this._pos);
-    this.camera.lookAt(this._look);
   }
 }
