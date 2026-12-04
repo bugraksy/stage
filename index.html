@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Stage — Sanal DJ Sahnesi</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-row">
+      <span id="beatDot"></span>
+      <b id="bpm">--</b><small>BPM</small>
+      <span id="section" data-s="silent">Sessiz</span>
+    </div>
+    <div class="hud-row"><span id="genre">-</span></div>
+    <div id="meters"></div>
+  </div>
+
+  <div id="corner">
+    <button id="btnDrop" title="Drop'u elle tetikle (D)">DROP</button>
+    <button id="btnPanel" title="Paneli aç/kapat (H)">☰</button>
+    <button id="btnFull" title="Tam ekran (F)">⛶</button>
+  </div>
+
+  <!-- Kontrol paneli -->
+  <aside id="panel" class="hidden">
+    <h2>Ses kaynağı</h2>
+    <p id="srcLabel" class="muted">Kaynak yok</p>
+    <label>Ses kartı / mikser girişi</label>
+    <div class="row">
+      <select id="inputSel"></select>
+      <button id="btnInput">Bağlan</button>
+    </div>
+    <div class="row">
+      <button id="btnSystem" title="Rekordbox/Serato/Traktor bu bilgisayardaysa">Sistem sesi</button>
+      <label class="btn">Dosya<input id="fileIn" type="file" accept="audio/*" hidden /></label>
+      <button id="btnDemo">Demo set</button>
+    </div>
+
+    <h2>Mekan</h2>
+    <div id="venueSeg" class="seg"></div>
+
+    <h2>Kamera <small class="muted">(1–7)</small></h2>
+    <div id="camSeg" class="seg"></div>
+
+    <h2>Kalabalık <small id="crowdVal" class="muted"></small></h2>
+    <input id="crowd" type="range" min="5" max="100" step="1" />
+
+    <h2>Tür / ışık karakteri</h2>
+    <select id="styleSel"></select>
+
+    <h2>Işık parlaklığı <small id="lightVal" class="muted"></small></h2>
+    <input id="light" type="range" min="0.2" max="1.5" step="0.05" />
+
+    <h2>Hassasiyet <small id="sensVal" class="muted"></small></h2>
+    <input id="sens" type="range" min="0.5" max="2" step="0.05" />
+
+    <label class="check"><input id="strobe" type="checkbox" /> Strobe / hızlı flaşlar</label>
+
+    <p class="muted keys">H: arayüzü gizle · F: tam ekran · D: drop · 1–7: kamera</p>
+  </aside>
+
+  <!-- Başlangıç -->
+  <div id="start">
+    <div class="card">
+      <h1>STAGE</h1>
+      <p>Müziğini bağla, kalabalık seninle birlikte gelsin.</p>
+      <ul>
+        <li><b>Mikser / ses kartı:</b> mikserin REC veya Booth çıkışını ses kartına bağla → panelde girişi seç.</li>
+        <li><b>Aynı bilgisayarda DJ yazılımı:</b> “Sistem sesi” → <i>Tüm ekran</i>ı seç ve <i>Sistem sesini paylaş</i>ı işaretle.</li>
+        <li>Strobe efektleri ışığa duyarlıysan panelden kapatılabilir.</li>
+      </ul>
+      <div class="row">
+        <button id="startDemo" class="primary">Demo set ile dene</button>
+        <button id="startClose">Kaynak seç</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
