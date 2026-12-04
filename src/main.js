@@ -80,6 +80,8 @@ function loadVenue(key) {
   dj = new Crowd(new Float32Array([venue.booth.x, venue.booth.z]), { y: venue.booth.y, scale: [1, 1] });
   scene.add(crowd.mesh, dj.mesh);
   for (const c of [crowd, dj]) c.set({ uFog: venue.cfg.fog });
+  crowd.set({ uFocus: new THREE.Vector2(venue.booth.x, venue.booth.z) });
+  dj.set({ uFocus: new THREE.Vector2(0, venue.crowdArea.zMax) }); // DJ kalabalığa bakar
   rig = new LightRig(venue, scene);
   drone = new Drone(venue);
   scene.add(drone.group);
