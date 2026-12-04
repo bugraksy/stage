@@ -64,3 +64,19 @@ body.clean #hud, body.clean #corner, body.clean #panel { display: none; }
 #start li { margin: 6px 0; }
 #start .row { display: flex; gap: 8px; margin-top: 14px; }
 #start .row button { flex: 1; }
+
+/* Drone kamera göstergesi */
+#osd { position: fixed; inset: 6vh 5vw; pointer-events: none; color: #e8e8ee; font: 600 12px/1 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em; text-shadow: 0 0 4px #000; }
+#osd.off, body.clean #osd { display: none; }
+#osd .c { position: absolute; width: 26px; height: 26px; border: 0 solid #ffffffb0; }
+#osd .tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+#osd .tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+#osd .bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+#osd .br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
+#osd .rec { position: absolute; top: 10px; right: 40px; display: flex; align-items: center; gap: 6px; }
+#osd .rec b { width: 9px; height: 9px; border-radius: 50%; background: #ff2a2a; animation: rec 1s steps(2) infinite; }
+@keyframes rec { 50% { opacity: 0; } }
+#osd .cross { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.55;
+  background: linear-gradient(#fff, #fff) center / 18px 1px no-repeat, linear-gradient(#fff, #fff) center / 1px 18px no-repeat; }
+#osd .tele { position: absolute; bottom: 10px; left: 40px; display: flex; gap: 22px; }

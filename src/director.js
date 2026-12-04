@@ -1,4 +1,4 @@
-// Kamera yönetimi: sabit açılar (hafif kaydırmalı), drone yörüngesi, serbest mod ve otomatik reji.
+// Kamera yönetimi: sabit açılar (hafif kaydırmalı), drone'un gimbal kamerası, serbest mod ve otomatik reji.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -8,11 +8,11 @@ export const CAM_MODES = {
   front: 'Kalabalığın içi',
   side: 'Sahne yanı',
   wide: 'Kalabalığın arkası',
-  drone: 'Drone',
+  drone: 'Drone (kalabalıkta)',
   free: 'Serbest (fare)',
 };
 const SHOTS = ['dj', 'front', 'side', 'wide', 'drone'];
-const FOV = { dj: 72, front: 62, side: 60, wide: 52, drone: 55 };
+const FOV = { dj: 72, front: 62, side: 60, wide: 52, drone: 50 };
 
 export class Director {
   constructor(camera, dom) {
@@ -31,8 +31,9 @@ export class Director {
     this._look = new THREE.Vector3();
   }
 
-  setVenue(venue) {
+  setVenue(venue, drone) {
     this.venue = venue;
+    this.drone = drone;
     this._placed = false;
     this._cut(this.mode === 'auto' || this.mode === 'free' ? 'wide' : this.mode);
     if (this.mode === 'free') this._startFree();
@@ -61,6 +62,7 @@ export class Director {
 
   // DJ'in kendi gövdesi DJ kamerasında gizlenmeli
   get showDj() { return !(this.mode !== 'free' && this.shot === 'dj'); }
+  get inDrone() { return this.mode !== 'free' && this.shot === 'drone'; }
 
   _cut(shot) {
     this.shot = shot;
@@ -77,7 +79,8 @@ export class Director {
 
     this.shotT += dt;
     if (this.mode === 'auto') {
-      if (d.dropNow) this._cut(['wide', 'drone', 'front', 'dj'][Math.floor(Math.random() * 4)]);
+      // Drop'ta drone kalabalığa dalar; çoğu zaman onun gözünden izle
+      if (d.dropNow) this._cut(['drone', 'drone', 'wide', 'front', 'dj'][Math.floor(Math.random() * 5)]);
       else if (d.tick && d.beat % 32 === 0 && this.shotT > 10) {
         let next;
         do next = SHOTS[Math.floor(Math.random() * SHOTS.length)]; while (next === this.shot);
@@ -90,19 +93,21 @@ export class Director {
     this._pos.x += (Math.random() - 0.5) * s;
     this._pos.y += (Math.random() - 0.5) * s;
     this.camera.position.copy(this._pos);
-    this.camera.lookAt(this._look);
+    if (this.shot === 'drone') this.camera.quaternion.copy(this.drone.camQuat); // gimbal yatışı korunur
+    else this.camera.lookAt(this._look);
     this._placed = true;
   }
 
   // Geçerli çekimin kamera konumu ve bakış noktası
   _pose(d) {
+    if (this.shot === 'drone') {
+      this._pos.copy(this.drone.camPos);
+      this._look.copy(this.drone.camLook);
+      return;
+    }
     const c = this.venue.cams[this.shot];
     const t = this.shotT + this.seed;
-    if (c.orbit) {
-      const a = Math.sin(t * 0.06) * 1.25;
-      this._pos.set(c.center.x + Math.sin(a) * c.radius, c.height + Math.sin(t * 0.13) * 1.5, c.center.z + Math.cos(a) * c.radius);
-      this._look.copy(c.center);
-    } else {
+    {
       const k = this.shot === 'dj' ? 0.15 : 0.7;
       this._pos.copy(c.pos).add({ x: Math.sin(t * 0.11) * k, y: Math.sin(t * 0.17) * k * 0.3, z: Math.sin(t * 0.07) * k * 0.6 });
       this._look.copy(c.look).add({ x: Math.sin(t * 0.09) * k * 2, y: 0, z: 0 });

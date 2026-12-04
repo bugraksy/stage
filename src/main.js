@@ -10,6 +10,7 @@ import { Crowd, placeCrowd } from './crowd.js';
 import { LightRig } from './lights.js';
 import { Labels } from './labels.js';
 import { Director } from './director.js';
+import { Drone } from './drone.js';
 import { initUI, settings } from './ui.js';
 
 // ---------- Render ----------
@@ -65,12 +66,12 @@ addEventListener('resize', () => {
 const audio = new AudioEngine();
 const director = new Director(camera, renderer.domElement);
 const labels = new Labels(document.getElementById('labels'));
-let venue, crowd, dj, rig;
+let venue, crowd, dj, rig, drone;
 
 function loadVenue(key) {
   if (venue) {
-    scene.remove(venue.group, crowd.mesh, dj.mesh);
-    venue.dispose(); crowd.dispose(); dj.dispose(); rig.dispose();
+    scene.remove(venue.group, crowd.mesh, dj.mesh, drone.group);
+    venue.dispose(); crowd.dispose(); dj.dispose(); rig.dispose(); drone.dispose();
   }
   venue = buildVenue(key);
   scene.add(venue.group);
@@ -80,7 +81,9 @@ function loadVenue(key) {
   scene.add(crowd.mesh, dj.mesh);
   for (const c of [crowd, dj]) c.set({ uFog: venue.cfg.fog });
   rig = new LightRig(venue, scene);
-  director.setVenue(venue);
+  drone = new Drone(venue);
+  scene.add(drone.group);
+  director.setVenue(venue, drone);
   setCrowd(settings.crowd);
 }
 
@@ -125,9 +128,10 @@ function updateCrowd(d) {
     ...crowdState,
     uKick: I.kick.hit * d.act, uPump: I.kick.hit * d.act, uBass: I.bass.level * d.act, uNod: st.nod, uBt: d.bt,
     uGlow: rig.glow, uTint: rig.tint,
+    uDrone: drone.pos, uDroneOn: 1, uSpot: drone.spot, uSpotI: drone.spotI,
   };
   crowd.set(live);
-  dj.set({ ...live, uJump: 0, uHands: d.section === 'drop' && d.dropAge < 2 ? 1 : 0, uSway: 0.3 * d.act, uNod: 1, uPhones: 0 });
+  dj.set({ ...live, uJump: 0, uHands: d.section === 'drop' && d.dropAge < 2 ? 1 : 0, uSway: 0.3 * d.act, uNod: 1, uPhones: 0, uDroneOn: 0, uSpotI: 0 });
 }
 
 // ---------- Döngü ----------
@@ -152,7 +156,8 @@ labels.setVisible(settings.labels);
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // rAF zaman damgası ilk karede performance.now()'dan önce olabilir: dt asla negatif olmasın
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   audio.sensitivity = settings.sensitivity;
   audio.update(dt);
@@ -173,8 +178,10 @@ function frame(now) {
     kickOnset: audio.onset, inst: I, level: audio.level, style, light: settings.light, strobe: settings.strobe,
   };
   rig.update(d);
+  drone.update(dt, d);
   updateCrowd(d);
   dj.mesh.visible = director.showDj;
+  drone.setFirstPerson(director.inDrone);
   director.update(dt, {
     dropNow, tick: d.tick, beat: d.beat, act: d.act,
     pulse: I.kick.hit, camBob: crowdState.uJump * I.kick.hit * 0.08,
@@ -182,6 +189,7 @@ function frame(now) {
   rig.updateView(camera, renderer.domElement.height / renderer.getPixelRatio());
   labels.update(camera, rig.anchors, I);
   ui.hud(audio, style.name);
+  ui.osd(director.inDrone && drone);
   composer.render();
   dropNow = false;
 }

@@ -149,6 +149,13 @@ export function initUI({ audio, onVenue, onCrowd, onCamera, onStyle, onLabels })
   let lastSection = '';
 
   return {
+    // Drone görüşündeyken kamera göstergesi (drone yoksa gizli)
+    osd(drone) {
+      $('osd').classList.toggle('off', !drone);
+      if (!drone) return;
+      $('osdAlt').textContent = `H ${drone.altitude.toFixed(1)} m`;
+      $('osdSpd').textContent = `${drone.speed.toFixed(1)} m/s`;
+    },
     hud(audio, styleName) {
       $('bpm').textContent = audio.bpm ? audio.bpm.toFixed(1) : '--';
       if (audio.section !== lastSection) {

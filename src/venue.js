@@ -368,7 +368,6 @@ export function buildVenue(key) {
     front: { pos: V(1.0, 1.7, cz0 + Math.min(6, (cz1 - cz0) * 0.3)), look: V(0, stageH + screenH * 0.7, back) },
     side: { pos: V(stageW / 2 - 0.6, stageH + 1.9, -stageD + 1.2), look: V(-stageW * 0.15, 1.3, crowdMid) },
     wide: { pos: V(0, cfg.indoor ? Math.min(H - 2.4, 4.4) : 8, cz1 - 0.6), look: V(0, stageH + screenH * 0.75, back) },
-    drone: { orbit: true, center: V(0, 2, crowdMid * 0.55), radius: cfg.indoor ? Math.min(D * 0.55, hw * 1.4) : 48, height: cfg.indoor ? H - 1.3 : 24 },
   };
 
   return {

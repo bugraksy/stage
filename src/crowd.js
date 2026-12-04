@@ -1,6 +1,8 @@
 // Kalabalık: kameraya dönük silüet kartları (tek draw call, instanced).
 // Kafa / omuz / kollar fragment shader'da mesafe alanıyla (SDF) çizilir: içi siyah, kenarı ince gri çizgi.
 // Hareketler doğrudan sesten gelir: kick'te zıplama ve yumruk, bas ile hafif yaylanma, kafa sallama.
+// Drone etkileşimi: yakındakiler ona uzanır ve telefon kaldırır, tam altındakiler pervane rüzgârından
+// eğilip çömelir, drone'un spot ışığı düştüğü yerdeki kişileri aydınlatır.
 import * as THREE from 'three';
 
 const QW = 1.3, QH = 2.45; // kart boyu (m); taban y=0
@@ -9,22 +11,37 @@ const vertex = /* glsl */ `
 attribute vec4 iA; // x, z, boy ölçeği, faz
 attribute vec4 iR; // kişiye özel rastgele sayılar
 uniform float uY, uKick, uJump, uBass, uSway, uBt;
+uniform vec3 uDrone;   // drone konumu
+uniform float uDroneOn;
+uniform vec3 uSpot;    // drone spotu: x, z, yarıçap
+uniform float uSpotI;
 varying vec2 vP;
 varying vec4 vR;
+varying vec4 vD;       // yakınlık, drone'un ekrandaki yönü (−1 sol .. 1 sağ), spot ışığı, rüzgâr
 varying float vDepth;
 void main() {
   float s = iA.z;
-  float jumper = step(iR.x, uJump);
-  float lift = jumper * uKick * (0.09 + 0.13 * iR.y) + uBass * 0.035 * iR.z;
+  vec2 dd = iA.xy - uDrone.xz;
+  float dist = length(dd);
+  float alt = uDrone.y - uY;
+  float near = uDroneOn * (1.0 - smoothstep(1.0, 6.0, dist)) * (1.0 - smoothstep(3.5, 9.5, alt));
+  float wash = uDroneOn * (1.0 - smoothstep(0.2, 2.0, dist)) * (1.0 - smoothstep(2.7, 4.6, alt));
+  float jumper = step(iR.x, max(uJump, near * 0.8));
+  float lift = jumper * uKick * (0.09 + 0.13 * iR.y) + uBass * 0.035 * iR.z - wash * 0.14;
   float sway = uSway * 0.09 * sin(3.14159 * uBt + iA.w * 6.2831);
   vec3 base = vec3(iA.x, uY + lift, iA.y);
   vec3 toCam = cameraPosition - base;
   toCam.y = 0.0;
   vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-5, 0.0, 0.0));
   vec2 q = vec2(position.x * ${QW.toFixed(2)}, position.y * ${QH.toFixed(2)});
-  vec3 w = base + right * (q.x + sway * q.y / 1.7) * s + vec3(0.0, q.y * s, 0.0);
+  vec2 away = dd / max(dist, 1e-3);
+  vec2 r2 = vec2(right.x, right.z);
+  float lean = dot(r2, away) * wash * 0.35; // pervane rüzgârı: drone'dan uzağa eğil
+  vec3 w = base + right * (q.x + (sway + lean) * q.y / 1.7) * s + vec3(0.0, q.y * s, 0.0);
   vP = q;
   vR = iR;
+  float lit = uSpotI * (1.0 - smoothstep(uSpot.z * 0.25, uSpot.z, length(iA.xy - uSpot.xy)));
+  vD = vec4(near, dot(r2, -away), lit, wash);
   vec4 mv = viewMatrix * vec4(w, 1.0);
   vDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
@@ -32,9 +49,10 @@ void main() {
 
 const fragment = /* glsl */ `
 uniform float uKick, uHands, uPump, uNod, uPhones, uGlow, uFog;
-uniform vec3 uRim, uTint;
+uniform vec3 uRim, uTint, uSpotCol;
 varying vec2 vP;
 varying vec4 vR;
+varying vec4 vD;
 varying float vDepth;
 
 float sdCircle(vec2 p, float r) { return length(p) - r; }
@@ -61,19 +79,21 @@ void main() {
 
   vec2 shL = vec2(-sw + 0.05, 1.3), shR = vec2(sw - 0.05, 1.3);
   float phone = 1e3;
-  if (r.y < uHands) {
+  float reach = vD.x;
+  if (r.y < max(uHands, reach * 0.75)) {
     float pump = uPump * 0.1;
-    vec2 hR = vec2(0.24 + 0.12 * r.w, 1.98 + 0.14 * r.x + pump);
+    vec2 toward = vec2(reach * vD.y * 0.08, reach * 0.1); // drone'a doğru uzan
+    vec2 hR = vec2(0.24 + 0.12 * r.w, 1.98 + 0.14 * r.x + pump) + toward;
     d = min(d, sdSeg(p, shR, hR, 0.042));
     d = min(d, sdCircle(p - hR, 0.05));
-    if (r.z > 0.4) {
-      vec2 hL = vec2(-0.22 - 0.12 * r.x, 1.94 + 0.14 * r.w + pump * 0.85);
+    if (r.z > 0.4 - reach * 0.6) {
+      vec2 hL = vec2(-0.22 - 0.12 * r.x, 1.94 + 0.14 * r.w + pump * 0.85) + toward;
       d = min(d, sdSeg(p, shL, hL, 0.042));
       d = min(d, sdCircle(p - hL, 0.05));
     }
   } else {
     d = smin(d, sdSeg(p, shL, vec2(-sw - 0.04, 0.62), 0.05), 0.04);
-    if (r.w < uPhones) {
+    if (r.w < max(uPhones, reach * 0.85)) {
       // telefonu kaldırmış: ekranı parlıyor
       vec2 hp = vec2(0.16, 1.86);
       d = min(d, sdSeg(p, shR, hp, 0.042));
@@ -91,8 +111,8 @@ void main() {
   float edge = clamp(1.0 - abs(d + lw * 0.5) / (lw * 0.5 + px * 0.5), 0.0, 1.0);
 
   float fog = exp(-pow(uFog * vDepth, 2.0));
-  vec3 fill = vec3(0.016, 0.016, 0.02) + uTint * 0.05 * uGlow;
-  vec3 rim = (uRim * (0.55 + 0.45 * uGlow) + uTint * 0.2) * (0.75 + 0.5 * r.x);
+  vec3 fill = vec3(0.016, 0.016, 0.02) + uTint * 0.05 * uGlow + uSpotCol * vD.z * 0.16;
+  vec3 rim = (uRim * (0.55 + 0.45 * uGlow) + uTint * 0.2) * (0.75 + 0.5 * r.x) + uSpotCol * vD.z * 1.1;
   vec3 c = mix(fill, rim, edge);
   if (phone < 0.0) c = vec3(0.75, 0.85, 1.0) * 1.6;
   gl_FragColor = vec4(c * fog, alpha);
@@ -122,6 +142,8 @@ export class Crowd {
       uY: { value: y }, uKick: { value: 0 }, uJump: { value: 0 }, uBass: { value: 0 }, uSway: { value: 0 }, uBt: { value: 0 },
       uHands: { value: 0 }, uPump: { value: 0 }, uNod: { value: 0 }, uPhones: { value: 0 }, uGlow: { value: 0 }, uFog: { value: 0.03 },
       uRim: { value: new THREE.Color(0.34, 0.34, 0.37) }, uTint: { value: new THREE.Color(0, 0, 0) },
+      uDrone: { value: new THREE.Vector3(0, -100, 0) }, uDroneOn: { value: 0 },
+      uSpot: { value: new THREE.Vector3(0, 0, 1) }, uSpotI: { value: 0 }, uSpotCol: { value: new THREE.Color(0.8, 0.86, 1) },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: vertex, fragmentShader: fragment, alphaToCoverage: true,
@@ -137,7 +159,7 @@ export class Crowd {
     for (const k in values) {
       const u = this.uniforms[k];
       if (!u) continue;
-      if (u.value.isColor) u.value.copy(values[k]);
+      if (u.value.isColor || u.value.isVector3) u.value.copy(values[k]);
       else u.value = values[k];
     }
   }

@@ -307,7 +307,9 @@ export class AudioEngine extends EventTarget {
       // Uzun vadeli varlık (breakdown'da bas tepesi sabit kalır ki sessiz bas "drop" sanılmasın)
       st.pow = ema(st.pow, power, dt, 0.35);
       const smDb = toDb(st.pow);
-      if (!(holdBass && (k === 'bass' || k === 'kick'))) st.longPk -= dt * 0.5;
+      // Breakdown'da bas tepesi çok yavaş iner: sessiz bas "drop" sanılmasın, ama sonsuza kadar da donmasın
+      // (daha kısık bir parçaya geçince sahne breakdown'da takılı kalıyordu).
+      st.longPk -= dt * (holdBass && (k === 'bass' || k === 'kick') ? 0.15 : 0.5);
       st.longPk = Math.max(smDb, st.longPk);
       s.presence = clamp01(1 + (smDb - st.longPk) / 18);
       const spec = INSTRUMENTS[k].hit;
@@ -456,8 +458,13 @@ export class AudioEngine extends EventTarget {
     }
 
     if (this.activity < 0.3) return;
-    const bassLow = F.bass < 0.45;  // uzun vadeli tepenin ~10 dB altı
-    const bassBack = F.bass > 0.75; // ~4.5 dB altı
+    // Dans müziğinde breakdown/drop'un en güvenilir işareti kick'in kesilip geri gelmesi; bas seviyesi ikinci
+    // işaret. Yalnızca basa bakınca DJ'in bas EQ'sunu kısması ya da sakin bir pasaj da breakdown sanılıyordu.
+    const now = this.ctx.currentTime;
+    let kicks = 0;
+    for (const t of this._onsets) if (now - t < 1.5) kicks++;
+    const bassLow = F.bass < 0.45 && (kicks === 0 || F.bass < 0.25); // ~10 dB düşük ve kick yok (ya da bas tamamen gitti)
+    const bassBack = F.bass > 0.75 || (kicks >= 2 && F.bass > 0.55);
 
     switch (this.section) {
       case 'normal':
@@ -476,6 +483,7 @@ export class AudioEngine extends EventTarget {
           break;
         }
         this._breakdownT += dt;
+        if (this._breakdownT > 90) { this.section = 'normal'; this._lowBassT = 0; break; } // takılı kalma sigortası
         const hist = this._lvlHist;
         const rising = hist.length >= 12 && hist[hist.length - 1] - hist[0] > 0.12;
         if (this.section === 'breakdown' && this._breakdownT > 2 && rising) this.section = 'build';
