@@ -1,178 +1,167 @@
-// Instanced kalabalık: binlerce kişi tek draw call. Tüm hareket (zıplama, el kaldırma,
-// telefon, kafa sallama, sallanma) vertex shader'da beat zamanına göre hesaplanır.
+// Kalabalık: kameraya dönük silüet kartları (tek draw call, instanced).
+// Kafa / omuz / kollar fragment shader'da mesafe alanıyla (SDF) çizilir: içi siyah, kenarı ince gri çizgi.
+// Hareketler doğrudan sesten gelir: kick'te zıplama ve yumruk, bas ile hafif yaylanma, kafa sallama.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { withLighting, lightingGLSL } from './shading.js';
 
-function personGeometry() {
-  const tag = (g, part) => {
-    g = g.index ? g.toNonIndexed() : g;
-    g.deleteAttribute('uv');
-    const n = g.attributes.position.count;
-    g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
-    return g;
-  };
-  const body = new THREE.CylinderGeometry(0.19, 0.15, 1.45, 7, 1).translate(0, 0.725, 0);
-  const head = new THREE.SphereGeometry(0.12, 8, 6).translate(0, 1.6, 0);
-  const armL = new THREE.BoxGeometry(0.08, 0.62, 0.08).translate(-0.22, 1.42 - 0.31, 0);
-  const armR = new THREE.BoxGeometry(0.08, 0.62, 0.08).translate(0.22, 1.42 - 0.31, 0);
-  const phone = new THREE.BoxGeometry(0.075, 0.13, 0.012).translate(0.22, 1.42 - 0.66, 0.05);
-  return mergeGeometries([tag(body, 0), tag(head, 1), tag(armL, 2), tag(armR, 3), tag(phone, 4)]);
-}
+const QW = 1.3, QH = 2.45; // kart boyu (m); taban y=0
 
 const vertex = /* glsl */ `
-attribute float part;
-attribute vec4 iA;     // x, z, yön (yaw), boy ölçeği
-attribute vec4 iB;     // faz, enerji, rastgele, rastgele2
-attribute vec3 iColor; // kıyafet
-attribute vec3 iSkin;
-uniform float uBeat, uJump, uBounce, uHands, uPump, uSway, uHeadbang, uPhones;
-varying vec3 vWorld;
-varying vec3 vN;
-varying vec3 vAlbedo;
-varying float vPhone;
-#include <fog_pars_vertex>
-
-vec3 rx(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
-vec3 ry(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
-vec3 rz(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
-
+attribute vec4 iA; // x, z, boy ölçeği, faz
+attribute vec4 iR; // kişiye özel rastgele sayılar
+uniform float uY, uKick, uJump, uBass, uSway, uBt;
+varying vec2 vP;
+varying vec4 vR;
+varying float vDepth;
 void main() {
-  vec3 p = position;
-  vec3 n = normal;
-  float ph = iB.x, en = iB.y, rnd = iB.z, rnd2 = iB.w;
-  float bt = uBeat + ph * 0.1;
-  float b = fract(bt);
-  float hop = sin(3.14159 * b);
-
-  float handsUp = smoothstep(rnd - 0.1, rnd + 0.1, uHands * (0.55 + en * 0.7));
-  float phoneOn = step(rnd2, uPhones);
-
-  if (part > 1.5) {
-    float side = part < 2.5 ? -1.0 : 1.0;
-    float up = handsUp;
-    float pump = uPump * up * hop * 0.45;
-    float a = mix(0.08 + 0.12 * uBounce * hop, 2.75 - pump, up);
-    float splay = up * (0.3 + 0.15 * sin(bt * 1.5707 + rnd * 6.0));
-    if (side > 0.0) {
-      a = mix(a, 1.95, phoneOn);
-      splay = mix(splay, -0.25, phoneOn);
-    }
-    vec3 sh = vec3(0.22 * side, 1.42, 0.0);
-    p = rz(rx(p - sh, -a), -side * splay) + sh;
-    n = rz(rx(n, -a), -side * splay);
-    if (part > 3.5 && phoneOn < 0.5) p = sh; // telefon yoksa üçgenleri yok et
-  } else if (part > 0.5) {
-    vec3 neck = vec3(0.0, 1.48, 0.0);
-    float nod = uHeadbang * (0.3 + en * 0.7) * 0.5 * hop;
-    p = rx(p - neck, nod) + neck;
-    n = rx(n, nod);
-  }
-
-  float sw = uSway * 0.13 * sin(3.14159 * bt + ph * 6.2831);
-  p = rz(p, sw);
-  n = rz(n, sw);
-  p.y *= 1.0 - uBounce * 0.05 * (1.0 - hop);
-
-  float lift = uJump * (0.15 + en * 0.85) * 0.34 * hop;
-  p *= iA.w;
-  p = ry(p, iA.z);
-  n = ry(n, iA.z);
-  vec3 wp = (modelMatrix * vec4(p + vec3(iA.x, lift, iA.y), 1.0)).xyz; // mesh yalnızca ötelenir
-
-  vWorld = wp;
-  vN = n;
-  vAlbedo = part < 0.5 ? iColor : iSkin;
-  vPhone = part > 3.5 ? 1.0 : 0.0;
-  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}
-`;
+  float s = iA.z;
+  float jumper = step(iR.x, uJump);
+  float lift = jumper * uKick * (0.09 + 0.13 * iR.y) + uBass * 0.035 * iR.z;
+  float sway = uSway * 0.09 * sin(3.14159 * uBt + iA.w * 6.2831);
+  vec3 base = vec3(iA.x, uY + lift, iA.y);
+  vec3 toCam = cameraPosition - base;
+  toCam.y = 0.0;
+  vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-5, 0.0, 0.0));
+  vec2 q = vec2(position.x * ${QW.toFixed(2)}, position.y * ${QH.toFixed(2)});
+  vec3 w = base + right * (q.x + sway * q.y / 1.7) * s + vec3(0.0, q.y * s, 0.0);
+  vP = q;
+  vR = iR;
+  vec4 mv = viewMatrix * vec4(w, 1.0);
+  vDepth = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`;
 
 const fragment = /* glsl */ `
-varying vec3 vWorld;
-varying vec3 vN;
-varying vec3 vAlbedo;
-varying float vPhone;
-#include <fog_pars_fragment>
-${lightingGLSL}
+uniform float uKick, uHands, uPump, uNod, uPhones, uGlow, uFog;
+uniform vec3 uRim, uTint;
+varying vec2 vP;
+varying vec4 vR;
+varying float vDepth;
+
+float sdCircle(vec2 p, float r) { return length(p) - r; }
+float sdBox(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
+float sdSeg(vec2 p, vec2 a, vec2 b, float r) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - r;
+}
+float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 
 void main() {
-  vec3 n = normalize(vN);
-  vec3 c = stageLight(vWorld, n, vAlbedo);
-  vec3 V = normalize(cameraPosition - vWorld);
-  float rim = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0);
-  c += uStageCol * uStageInt * rim * 0.5;
-  if (vPhone > 0.5) c = vec3(0.7, 0.82, 1.0) * 3.0;
-  gl_FragColor = vec4(c, 1.0);
-  #include <fog_fragment>
-}
-`;
+  vec2 p = vP;
+  vec4 r = vR;
+  float sw = 0.18 + 0.06 * r.z;                         // omuz genişliği
+  float hr = 0.095 + 0.022 * r.w;                       // kafa yarıçapı
+  float nod = uNod * uKick * (0.025 + 0.025 * r.x);     // kafa sallama
+  vec2 hc = vec2(0.012 * (r.y - 0.5), 1.6 - nod);
+  float d = sdCircle(p - hc, hr);
+  if (r.x > 0.82) d = min(d, sdCircle(p - hc - vec2(0.0, hr * 0.95), 0.045));      // topuz
+  else if (r.x < 0.12) d = min(d, sdBox(p - hc - vec2(0.0, hr * 0.55), vec2(hr * 1.25, 0.02), 0.01)); // şapka siperi
+  d = smin(d, sdBox(p - vec2(0.0, 1.44), vec2(0.05, 0.08), 0.02), 0.03);
+  d = smin(d, sdBox(p - vec2(0.0, 0.7), vec2(sw, 0.68), 0.1), 0.05);
 
-const CLOTHES = [0x111111, 0x1a1a1f, 0x202833, 0x2b2b2b, 0x0d0d14, 0x3a2f2a, 0x1c2a44, 0xe8e8e8, 0x8a1c2b, 0x2e5d3a, 0x5a3d8a, 0xc9a227];
-const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0x5c3a21];
+  vec2 shL = vec2(-sw + 0.05, 1.3), shR = vec2(sw - 0.05, 1.3);
+  float phone = 1e3;
+  if (r.y < uHands) {
+    float pump = uPump * 0.1;
+    vec2 hR = vec2(0.24 + 0.12 * r.w, 1.98 + 0.14 * r.x + pump);
+    d = min(d, sdSeg(p, shR, hR, 0.042));
+    d = min(d, sdCircle(p - hR, 0.05));
+    if (r.z > 0.4) {
+      vec2 hL = vec2(-0.22 - 0.12 * r.x, 1.94 + 0.14 * r.w + pump * 0.85);
+      d = min(d, sdSeg(p, shL, hL, 0.042));
+      d = min(d, sdCircle(p - hL, 0.05));
+    }
+  } else {
+    d = smin(d, sdSeg(p, shL, vec2(-sw - 0.04, 0.62), 0.05), 0.04);
+    if (r.w < uPhones) {
+      // telefonu kaldırmış: ekranı parlıyor
+      vec2 hp = vec2(0.16, 1.86);
+      d = min(d, sdSeg(p, shR, hp, 0.042));
+      phone = sdBox(p - hp - vec2(0.0, 0.06), vec2(0.04, 0.07), 0.01);
+      d = min(d, phone);
+    } else {
+      d = smin(d, sdSeg(p, shR, vec2(sw + 0.04, 0.62), 0.05), 0.04);
+    }
+  }
 
-// placements: [{ x, z, yaw, scale?, energy? }]
+  float px = max(fwidth(d), 1e-4);
+  float alpha = clamp(0.5 - d / px, 0.0, 1.0);
+  if (alpha <= 0.01) discard;
+  float lw = px * 1.2;                                   // ~1 piksellik kontur
+  float edge = clamp(1.0 - abs(d + lw * 0.5) / (lw * 0.5 + px * 0.5), 0.0, 1.0);
+
+  float fog = exp(-pow(uFog * vDepth, 2.0));
+  vec3 fill = vec3(0.016, 0.016, 0.02) + uTint * 0.05 * uGlow;
+  vec3 rim = (uRim * (0.55 + 0.45 * uGlow) + uTint * 0.2) * (0.75 + 0.5 * r.x);
+  vec3 c = mix(fill, rim, edge);
+  if (phone < 0.0) c = vec3(0.75, 0.85, 1.0) * 1.6;
+  gl_FragColor = vec4(c * fog, alpha);
+}`;
+
 export class Crowd {
-  constructor(placements, rng = Math.random) {
-    const base = personGeometry();
-    const geo = new THREE.InstancedBufferGeometry();
-    for (const name of ['position', 'normal', 'part']) geo.setAttribute(name, base.attributes[name]);
-    const n = placements.length;
-    const A = new Float32Array(n * 4), B = new Float32Array(n * 4);
-    const C = new Float32Array(n * 3), S = new Float32Array(n * 3);
-    const col = new THREE.Color();
-    placements.forEach((p, i) => {
-      A.set([p.x, p.z, p.yaw, p.scale ?? 0.9 + rng() * 0.2], i * 4);
-      B.set([rng(), p.energy ?? rng() ** 0.7, rng(), rng()], i * 4);
-      col.setHex(CLOTHES[Math.floor(rng() ** 1.6 * CLOTHES.length)]).toArray(C, i * 3);
-      col.setHex(SKINS[Math.floor(rng() * SKINS.length)]).toArray(S, i * 3);
-    });
-    geo.setAttribute('iA', new THREE.InstancedBufferAttribute(A, 4));
-    geo.setAttribute('iB', new THREE.InstancedBufferAttribute(B, 4));
-    geo.setAttribute('iColor', new THREE.InstancedBufferAttribute(C, 3));
-    geo.setAttribute('iSkin', new THREE.InstancedBufferAttribute(S, 3));
-    geo.instanceCount = n;
+  // positions: [x0, z0, x1, z1, ...]
+  constructor(positions, { y = 0, scale = [0.92, 1.08] } = {}) {
+    const n = positions.length / 2;
+    const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = quad.index;
+    g.setAttribute('position', quad.getAttribute('position'));
+    const a = new Float32Array(n * 4), r = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      a[i * 4] = positions[i * 2];
+      a[i * 4 + 1] = positions[i * 2 + 1];
+      a[i * 4 + 2] = scale[0] + Math.random() * (scale[1] - scale[0]);
+      a[i * 4 + 3] = Math.random();
+      for (let j = 0; j < 4; j++) r[i * 4 + j] = Math.random();
+    }
+    g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4));
+    g.setAttribute('iR', new THREE.InstancedBufferAttribute(r, 4));
+    g.instanceCount = n;
     this.max = n;
-
-    this.uniforms = withLighting({
-      uBeat: { value: 0 }, uJump: { value: 0 }, uBounce: { value: 0 }, uHands: { value: 0 },
-      uPump: { value: 0 }, uSway: { value: 0 }, uHeadbang: { value: 0 }, uPhones: { value: 0 },
+    this.uniforms = {
+      uY: { value: y }, uKick: { value: 0 }, uJump: { value: 0 }, uBass: { value: 0 }, uSway: { value: 0 }, uBt: { value: 0 },
+      uHands: { value: 0 }, uPump: { value: 0 }, uNod: { value: 0 }, uPhones: { value: 0 }, uGlow: { value: 0 }, uFog: { value: 0.03 },
+      uRim: { value: new THREE.Color(0.34, 0.34, 0.37) }, uTint: { value: new THREE.Color(0, 0, 0) },
+    };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, vertexShader: vertex, fragmentShader: fragment, alphaToCoverage: true,
     });
-    const mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: vertex, fragmentShader: fragment, fog: true });
-    this.mesh = new THREE.Mesh(geo, mat);
+    this.geometry = g;
+    this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
-    this.geometry = geo;
-    base.dispose();
   }
 
   setCount(n) { this.geometry.instanceCount = Math.max(0, Math.min(this.max, Math.round(n))); }
 
-  set(values) { for (const k in values) this.uniforms[k].value = values[k]; }
-
-  dispose() { this.geometry.dispose(); this.mesh.material.dispose(); }
-}
-
-// Seyirci alanını doldur: sahneye yakın olanlar önce (sayı azalınca ön taraf dolu kalır).
-export function placeCrowd({ xMin, xMax, zMin, zMax, max, target, blocked, spacing = 0.62, rng = Math.random }) {
-  const pts = [];
-  for (let z = zMin; z < zMax; z += spacing) {
-    for (let x = xMin; x < xMax; x += spacing) {
-      const px = x + (rng() - 0.5) * spacing * 0.8;
-      const pz = z + (rng() - 0.5) * spacing * 0.8;
-      if (blocked && blocked(px, pz)) continue;
-      // Sahne önüne doğru yoğunlaşan, kenarları doğal bir dağılım
-      const d = Math.hypot(px * 0.8, pz - zMin) + rng() * 3;
-      pts.push({ x: px, z: pz, d });
+  set(values) {
+    for (const k in values) {
+      const u = this.uniforms[k];
+      if (!u) continue;
+      if (u.value.isColor) u.value.copy(values[k]);
+      else u.value = values[k];
     }
   }
-  pts.sort((a, b) => a.d - b.d);
-  return pts.slice(0, max).map((p) => ({
-    x: p.x,
-    z: p.z,
-    yaw: Math.atan2(target.x - p.x, target.z - p.z) + (rng() - 0.5) * 0.6,
-    // ön sıralar daha enerjik
-    energy: Math.min(1, rng() ** 0.8 * (1.25 - Math.min(1, p.d / 40) * 0.5)),
-  }));
+
+  dispose() {
+    this.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}
+
+// Kalabalık yerleşimi: titreşimli ızgara. Sıra, sahneye yakınları öne alır (kalabalık azaldıkça arkalar boşalır).
+export function placeCrowd(area, blocked = [], spacing = 0.62) {
+  const pts = [];
+  for (let z = area.zMin; z <= area.zMax; z += spacing) {
+    for (let x = area.xMin; x <= area.xMax; x += spacing) {
+      const px = x + (Math.random() - 0.5) * spacing * 0.7;
+      const pz = z + (Math.random() - 0.5) * spacing * 0.7;
+      if (blocked.some((b) => px > b.x0 && px < b.x1 && pz > b.z0 && pz < b.z1)) continue;
+      const depth = area.zMax - area.zMin;
+      pts.push({ x: px, z: pz, prio: (pz - area.zMin) / depth + Math.random() * 0.6 + Math.abs(px) / (area.xMax - area.xMin) * 0.3 });
+    }
+  }
+  pts.sort((a, b) => a.prio - b.prio);
+  const out = new Float32Array(pts.length * 2);
+  pts.forEach((p, i) => { out[i * 2] = p.x; out[i * 2 + 1] = p.z; });
+  return out;
 }

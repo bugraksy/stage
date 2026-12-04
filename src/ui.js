@@ -2,131 +2,179 @@
 import { VENUES } from './venue.js';
 import { CAM_MODES } from './director.js';
 import { STYLES } from './styles.js';
+import { INSTRUMENTS, WAVE_COLS } from './audio.js';
 
-const KEY = 'stage-settings-v1';
-const defaults = { venue: 'club', camera: 'auto', crowd: 70, style: 'auto', light: 1, sensitivity: 1, strobe: true, inputId: '' };
-export const settings = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+const KEY = 'stage.settings.v2';
+const defaults = { venue: 'club', camera: 'auto', crowd: 70, style: 'auto', light: 1, sensitivity: 1, strobe: true, labels: true, inputId: '' };
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+}
+export const settings = { ...defaults, ...load() };
 if (!VENUES[settings.venue]) settings.venue = defaults.venue;
 if (!CAM_MODES[settings.camera]) settings.camera = defaults.camera;
+if (settings.style !== 'auto' && !STYLES[settings.style]) settings.style = 'auto';
 const save = () => localStorage.setItem(KEY, JSON.stringify(settings));
-
 const $ = (id) => document.getElementById(id);
-const SECTION_TR = { normal: 'Groove', breakdown: 'Breakdown', build: 'Build-up', drop: 'DROP' };
 
-function segmented(el, options, current, onPick) {
-  el.innerHTML = '';
-  for (const [value, label] of Object.entries(options)) {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.dataset.value = value;
-    b.classList.toggle('on', value === current);
-    b.addEventListener('click', () => {
-      el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-      onPick(value);
-    });
-    el.appendChild(b);
-  }
-}
+const SECTIONS = { normal: 'GROOVE', breakdown: 'BREAKDOWN', build: 'BUILD-UP', drop: 'DROP' };
+// Rekordbox "3 Band" renkleri: bas mavi, mid turuncu, tiz beyaz (üst üste katmanlar)
+const WAVE_LAYERS = [
+  { k: 1, color: '#1f5fff', gain: 1.0 },
+  { k: 2, color: '#ff9a1a', gain: 1.25 },
+  { k: 3, color: '#f4f4f4', gain: 1.8 },
+];
 
-export function initUI({ audio, onVenue, onCrowd, onCamera, onStyle }) {
-  const status = (msg, err = false) => { $('srcLabel').textContent = msg; $('srcLabel').classList.toggle('err', err); };
+export function initUI({ audio, onVenue, onCrowd, onCamera, onStyle, onLabels }) {
+  const status = (t) => { $('srcStatus').textContent = t; };
   const run = async (fn) => {
-    try { await fn(); $('start').classList.add('hidden'); }
-    catch (e) { status(e.message || String(e), true); }
+    try {
+      await fn();
+      $('start').classList.add('hidden');
+      status(audio.sourceLabel);
+    } catch (e) {
+      const msg = e && e.name === 'NotAllowedError' ? 'İzin verilmedi ya da paylaşım iptal edildi.' : (e && e.message) || String(e);
+      status('Hata: ' + msg);
+      $('panel').classList.remove('hidden');
+      $('start').classList.add('hidden');
+    }
   };
 
-  // Ses kaynakları
+  // ---- Kaynaklar ----
   async function refreshInputs() {
-    const sel = $('inputSel');
-    const list = await audio.listInputs().catch(() => []);
-    sel.innerHTML = '';
-    list.forEach((d, i) => {
-      const o = document.createElement('option');
-      o.value = d.deviceId;
-      o.textContent = d.label || `Giriş ${i + 1}`;
-      sel.appendChild(o);
-    });
-    if (list.some((d) => d.deviceId === settings.inputId)) sel.value = settings.inputId;
+    try {
+      const list = await audio.listInputs();
+      const sel = $('inputSel');
+      sel.innerHTML = '';
+      list.forEach((d, i) => {
+        const o = document.createElement('option');
+        o.value = d.deviceId;
+        o.textContent = d.label || `Giriş ${i + 1}`;
+        sel.appendChild(o);
+      });
+      if (list.some((d) => d.deviceId === settings.inputId)) sel.value = settings.inputId;
+    } catch { /* izin yoksa liste boş kalır */ }
   }
   refreshInputs();
-  navigator.mediaDevices?.addEventListener?.('devicechange', refreshInputs);
   $('btnInput').onclick = () => run(async () => {
     settings.inputId = $('inputSel').value;
     save();
     await audio.useInput(settings.inputId);
-    await refreshInputs();
+    refreshInputs();
   });
-  $('btnSystem').onclick = () => run(() => audio.useSystemAudio());
+  $('btnTab').onclick = $('startTab').onclick = () => run(() => audio.useSystemAudio());
   $('fileIn').onchange = (e) => e.target.files[0] && run(() => audio.useFile(e.target.files[0]));
-  $('btnDemo').onclick = () => run(() => audio.useDemo());
-  $('startDemo').onclick = () => run(() => audio.useDemo());
-  $('startClose').onclick = () => { $('start').classList.add('hidden'); $('panel').classList.remove('hidden'); };
+  $('btnDemo').onclick = $('startDemo').onclick = () => run(() => audio.useDemo());
+  $('startPanel').onclick = () => { $('start').classList.add('hidden'); $('panel').classList.remove('hidden'); };
   audio.addEventListener('sourcechange', () => status(audio.sourceLabel));
 
-  // Mekan / kamera
-  const venueOpts = Object.fromEntries(Object.entries(VENUES).map(([k, v]) => [k, v.name]));
-  segmented($('venueSeg'), venueOpts, settings.venue, (v) => { settings.venue = v; save(); onVenue(v); });
-  const setCam = (m) => {
-    settings.camera = m; save(); onCamera(m);
-    $('camSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.value === m));
+  // ---- Seçim grupları ----
+  const seg = (rootId, items, current, onPick) => {
+    const root = $(rootId);
+    const buttons = {};
+    for (const [key, label] of items) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.onclick = () => { select(key); onPick(key); };
+      root.appendChild(b);
+      buttons[key] = b;
+    }
+    const select = (key) => { for (const k in buttons) buttons[k].classList.toggle('on', k === key); };
+    select(current);
+    return select;
   };
-  segmented($('camSeg'), CAM_MODES, settings.camera, setCam);
+  seg('venues', Object.entries(VENUES).map(([k, v]) => [k, v.name]), settings.venue, (k) => {
+    settings.venue = k; save(); onVenue(k);
+  });
+  const setCam = seg('cams', Object.entries(CAM_MODES), settings.camera, (k) => {
+    settings.camera = k; save(); onCamera(k);
+  });
+  const camKeys = Object.keys(CAM_MODES);
 
-  // Kaydırıcılar
-  const bindRange = (id, key, fmt, cb) => {
+  const styleSel = $('style');
+  styleSel.innerHTML = '<option value="auto">Otomatik (BPM + ton)</option>' +
+    Object.entries(STYLES).map(([k, s]) => `<option value="${k}">${s.name}</option>`).join('');
+  styleSel.value = settings.style;
+  styleSel.onchange = () => { settings.style = styleSel.value; save(); onStyle(settings.style); };
+
+  const slider = (id, key, fmt, cb) => {
     const el = $(id);
     el.value = settings[key];
-    const show = () => { $(id + 'Val').textContent = fmt(settings[key]); };
-    el.oninput = () => { settings[key] = Number(el.value); show(); save(); cb?.(settings[key]); };
+    const show = () => { if (fmt) fmt(Number(el.value)); };
     show();
+    el.oninput = () => { settings[key] = Number(el.value); save(); show(); cb && cb(settings[key]); };
   };
-  bindRange('crowd', 'crowd', (v) => `%${v}`, onCrowd);
-  bindRange('light', 'light', (v) => `%${Math.round(v * 100)}`);
-  bindRange('sens', 'sensitivity', (v) => `${v.toFixed(2)}x`);
-  $('strobe').checked = settings.strobe;
-  $('strobe').onchange = () => { settings.strobe = $('strobe').checked; save(); };
+  slider('crowd', 'crowd', (v) => { $('crowdVal').textContent = v + '%'; }, onCrowd);
+  slider('light', 'light');
+  slider('sens', 'sensitivity');
+  const check = (id, key, cb) => {
+    const el = $(id);
+    el.checked = settings[key];
+    el.onchange = () => { settings[key] = el.checked; save(); cb && cb(el.checked); };
+  };
+  check('strobe', 'strobe');
+  const labelsCb = $('labelsOn');
+  check('labelsOn', 'labels', onLabels);
 
-  // Tür
-  const sel = $('styleSel');
-  sel.innerHTML = '<option value="auto">Otomatik (BPM + ton)</option>' +
-    Object.entries(STYLES).map(([k, s]) => `<option value="${k}">${s.name}</option>`).join('');
-  sel.value = settings.style;
-  sel.onchange = () => { settings.style = sel.value; save(); onStyle(sel.value); };
-  onStyle(settings.style);
-
-  // Eylemler
-  $('btnDrop').onclick = () => audio.triggerDrop();
+  // ---- Köşe butonları, kısayollar ----
   const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
-  $('btnFull').onclick = fullscreen;
   const togglePanel = () => $('panel').classList.toggle('hidden');
+  $('btnDrop').onclick = () => audio.triggerDrop();
+  $('btnFull').onclick = fullscreen;
   $('btnPanel').onclick = togglePanel;
-
   addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 'h') document.body.classList.toggle('clean');
     else if (k === 'f') fullscreen();
+    else if (k === 'p') togglePanel();
     else if (k === 'd') audio.triggerDrop();
-    else if (k >= '1' && k <= '7') setCam(Object.keys(CAM_MODES)[Number(k) - 1]);
+    else if (k === 'l') { labelsCb.checked = !labelsCb.checked; labelsCb.onchange(); }
+    else if (k >= '1' && k <= String(camKeys.length)) {
+      const m = camKeys[Number(k) - 1];
+      settings.camera = m; save(); setCam(m); onCamera(m);
+    }
   });
 
-  // HUD
-  const meters = ['sub', 'bass', 'lowMid', 'mid', 'highMid', 'high'].map((k) => {
-    const el = document.createElement('i');
-    $('meters').appendChild(el);
-    return [k, el];
-  });
-  let hudT = 0;
+  // ---- HUD ----
+  const meters = {};
+  for (const key in INSTRUMENTS) {
+    const row = document.createElement('div');
+    row.className = 'meter';
+    row.innerHTML = `<span>${INSTRUMENTS[key].label}</span><div class="bar"><i></i></div><b></b>`;
+    $('meters').appendChild(row);
+    meters[key] = { bar: row.querySelector('i'), dot: row.querySelector('b') };
+  }
+  const canvas = $('wave');
+  const g = canvas.getContext('2d');
+  let lastSection = '';
+
   return {
-    hud(d, a, styleName, time) {
-      for (const [k, el] of meters) el.style.transform = `scaleY(${Math.max(0.03, a.bands[k])})`;
-      $('beatDot').style.opacity = 0.15 + 0.85 * d.pulse;
-      if (time - hudT < 0.2) return;
-      hudT = time;
-      $('bpm').textContent = a.bpm ? a.bpm.toFixed(1) : '--';
-      $('genre').textContent = styleName + (settings.style === 'auto' ? ' (oto)' : '');
-      $('section').textContent = d.act > 0.3 ? SECTION_TR[d.section] : 'Sessiz';
-      $('section').dataset.s = d.act > 0.3 ? d.section : 'silent';
+    hud(audio, styleName) {
+      $('bpm').textContent = audio.bpm ? audio.bpm.toFixed(1) : '--';
+      if (audio.section !== lastSection) {
+        lastSection = audio.section;
+        const el = $('section');
+        el.textContent = SECTIONS[audio.section];
+        el.className = 'badge ' + audio.section;
+      }
+      $('styleName').textContent = styleName + (settings.style === 'auto' ? ' (oto)' : '');
+      for (const key in meters) {
+        const s = audio.inst[key];
+        meters[key].bar.style.transform = `scaleX(${s.level.toFixed(3)})`;
+        meters[key].dot.style.opacity = (s.hit || 0).toFixed(3);
+      }
+      // Kayan 3 bant dalga (en yeni sütun sağda)
+      const W = canvas.width, H = canvas.height, mid = H / 2;
+      g.clearRect(0, 0, W, H);
+      const cw = W / WAVE_COLS;
+      for (const layer of WAVE_LAYERS) {
+        g.fillStyle = layer.color;
+        for (let i = 0; i < WAVE_COLS; i++) {
+          const j = ((audio.waveHead + i) % WAVE_COLS) * 4;
+          const h = Math.min(1, audio.wave[j + layer.k] * layer.gain) * mid;
+          if (h > 0.4) g.fillRect(i * cw, mid - h, cw + 0.4, h * 2);
+        }
+      }
     },
   };
 }

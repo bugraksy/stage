@@ -8,76 +8,75 @@
 </head>
 <body>
   <div id="app"></div>
+  <div id="labels"></div>
 
-  <!-- HUD -->
   <div id="hud">
-    <div class="hud-row">
-      <span id="beatDot"></span>
-      <b id="bpm">--</b><small>BPM</small>
-      <span id="section" data-s="silent">Sessiz</span>
+    <div class="row">
+      <span id="bpm">--</span><small>BPM</small>
+      <span id="section" class="badge">GROOVE</span>
     </div>
-    <div class="hud-row"><span id="genre">-</span></div>
+    <div id="styleName">—</div>
+    <canvas id="wave" width="360" height="64"></canvas>
     <div id="meters"></div>
   </div>
 
   <div id="corner">
-    <button id="btnDrop" title="Drop'u elle tetikle (D)">DROP</button>
-    <button id="btnPanel" title="Paneli aç/kapat (H)">☰</button>
+    <button id="btnDrop" class="drop" title="Drop (D)">DROP</button>
+    <button id="btnPanel" title="Panel (P)">☰</button>
     <button id="btnFull" title="Tam ekran (F)">⛶</button>
   </div>
 
-  <!-- Kontrol paneli -->
   <aside id="panel" class="hidden">
-    <h2>Ses kaynağı</h2>
-    <p id="srcLabel" class="muted">Kaynak yok</p>
-    <label>Ses kartı / mikser girişi</label>
+    <h3>Ses kaynağı</h3>
+    <div id="srcStatus" class="status">Kaynak yok</div>
+    <button id="btnTab" class="wide primary">YouTube / tarayıcı sekmesi / sistem sesi</button>
     <div class="row">
-      <select id="inputSel"></select>
+      <select id="inputSel"><option value="">Varsayılan giriş</option></select>
       <button id="btnInput">Bağlan</button>
     </div>
     <div class="row">
-      <button id="btnSystem" title="Rekordbox/Serato/Traktor bu bilgisayardaysa">Sistem sesi</button>
       <label class="btn">Dosya<input id="fileIn" type="file" accept="audio/*" hidden /></label>
       <button id="btnDemo">Demo set</button>
     </div>
 
-    <h2>Mekan</h2>
-    <div id="venueSeg" class="seg"></div>
+    <h3>Mekan</h3>
+    <div id="venues" class="seg"></div>
 
-    <h2>Kamera <small class="muted">(1–7)</small></h2>
-    <div id="camSeg" class="seg"></div>
+    <h3>Kamera <small>1–6</small></h3>
+    <div id="cams" class="seg"></div>
 
-    <h2>Kalabalık <small id="crowdVal" class="muted"></small></h2>
+    <h3>Kalabalık <small id="crowdVal"></small></h3>
     <input id="crowd" type="range" min="5" max="100" step="1" />
 
-    <h2>Tür / ışık karakteri</h2>
-    <select id="styleSel"></select>
+    <h3>Tür / ışık karakteri</h3>
+    <select id="style"></select>
 
-    <h2>Işık parlaklığı <small id="lightVal" class="muted"></small></h2>
-    <input id="light" type="range" min="0.2" max="1.5" step="0.05" />
+    <h3>Işık parlaklığı</h3>
+    <input id="light" type="range" min="0.3" max="1.6" step="0.05" />
 
-    <h2>Hassasiyet <small id="sensVal" class="muted"></small></h2>
+    <h3>Hassasiyet <small>zayıf sinyalde artır</small></h3>
     <input id="sens" type="range" min="0.5" max="2" step="0.05" />
 
-    <label class="check"><input id="strobe" type="checkbox" /> Strobe / hızlı flaşlar</label>
-
-    <p class="muted keys">H: arayüzü gizle · F: tam ekran · D: drop · 1–7: kamera</p>
+    <label class="check"><input id="strobe" type="checkbox" /> Strobe / flaş ışıklar</label>
+    <label class="check"><input id="labelsOn" type="checkbox" /> Enstrüman etiketleri (L)</label>
+    <p class="hint">H: arayüzü gizle · F: tam ekran · D: drop · L: etiketler</p>
   </aside>
 
-  <!-- Başlangıç -->
   <div id="start">
     <div class="card">
       <h1>STAGE</h1>
-      <p>Müziğini bağla, kalabalık seninle birlikte gelsin.</p>
+      <p>Müziğini bağla; ışıklar, lazerler ve kalabalık her enstrümana ayrı tepki versin.</p>
       <ul>
-        <li><b>Mikser / ses kartı:</b> mikserin REC veya Booth çıkışını ses kartına bağla → panelde girişi seç.</li>
-        <li><b>Aynı bilgisayarda DJ yazılımı:</b> “Sistem sesi” → <i>Tüm ekran</i>ı seç ve <i>Sistem sesini paylaş</i>ı işaretle.</li>
-        <li>Strobe efektleri ışığa duyarlıysan panelden kapatılabilir.</li>
+        <li><b>YouTube / tarayıcı:</b> aşağıdaki butona bas → paylaşım penceresinde <b>Sekme</b>'den YouTube sekmesini seç → <b>“Sekme sesini de paylaş”</b> açık kalsın.</li>
+        <li><b>Rekordbox / Serato aynı bilgisayarda:</b> aynı buton → <b>Tüm ekran</b> → <b>“Sistem sesini paylaş”</b>.</li>
+        <li><b>Mikser:</b> REC/Booth çıkışını ses kartına bağla → panelden girişi seç.</li>
       </ul>
       <div class="row">
-        <button id="startDemo" class="primary">Demo set ile dene</button>
-        <button id="startClose">Kaynak seç</button>
+        <button id="startTab" class="primary">YouTube / sekme sesi</button>
+        <button id="startDemo">Demo set</button>
+        <button id="startPanel">Diğer kaynaklar</button>
       </div>
+      <p class="hint">Strobe efektlerine duyarlıysan panelden kapatabilirsin.</p>
     </div>
   </div>
 

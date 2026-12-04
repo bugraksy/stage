@@ -7,12 +7,12 @@ export const CAM_MODES = {
   dj: 'DJ gözü',
   front: 'Kalabalığın içi',
   side: 'Sahne yanı',
-  wide: 'Geniş açı',
+  wide: 'Kalabalığın arkası',
   drone: 'Drone',
   free: 'Serbest (fare)',
 };
 const SHOTS = ['dj', 'front', 'side', 'wide', 'drone'];
-const FOV = { dj: 72, front: 62, side: 60, wide: 55, drone: 55 };
+const FOV = { dj: 72, front: 62, side: 60, wide: 52, drone: 55 };
 
 export class Director {
   constructor(camera, dom) {
@@ -21,7 +21,7 @@ export class Director {
     this.controls.enabled = false;
     this.controls.enableDamping = true;
     this.mode = 'auto';
-    this.shot = 'dj';
+    this.shot = 'wide';
     this.shotT = 0;
     this.shake = 0;
     this._pos = new THREE.Vector3();
@@ -30,7 +30,7 @@ export class Director {
 
   setVenue(venue) {
     this.venue = venue;
-    this._cut(this.mode === 'auto' || this.mode === 'free' ? 'dj' : this.mode);
+    this._cut(this.mode === 'auto' || this.mode === 'free' ? 'wide' : this.mode);
   }
 
   setMode(mode) {
@@ -79,7 +79,7 @@ export class Director {
       this._pos.copy(c.pos).add({ x: Math.sin(t * 0.11) * k, y: Math.sin(t * 0.17) * k * 0.3, z: Math.sin(t * 0.07) * k * 0.6 });
       this._look.copy(c.look).add({ x: Math.sin(t * 0.09) * k * 2, y: 0, z: 0 });
       if (this.shot === 'dj') this._pos.y += d.pulse * 0.025 * d.act; // beat'e kafa sallama
-      if (this.shot === 'front') this._pos.y += Math.sin(Math.PI * (d.bt % 1)) * 0.12 * d.crowdJump; // kalabalıkla zıpla
+      if (this.shot === 'front') this._pos.y += d.camBob; // kalabalıkla zıpla
     }
     const s = this.shake * 0.08;
     this._pos.x += (Math.random() - 0.5) * s;
